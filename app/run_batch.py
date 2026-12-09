@@ -1,79 +1,65 @@
-import os
-import sys
+"""Screen a folder of PDFs from the command line (no server or database needed).
 
-# Ensure the root directory is accessible for imports
-sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
-from app.services.utils import extract_text_from_pdf
-from app.agents.graph import run_resume_batch_workflow
-
-MOCK_JD = """
-Machine Learning Engineer
-Required Skills: Python, Deep Learning, PyTorch, TensorFlow.
-Experience: 3+ years building ML models and training transformers.
+    python -m app.run_batch data/sample_resumes --title "ML Engineer" --jd job.txt [--workers 4]
 """
+from __future__ import annotations
 
-def process_batch():
-    directory = "batch_pdfs"
-    # Go up one level to find the folder from the root since script moved
-    root_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    target_dir = os.path.join(root_dir, directory)
-    
-    if not os.path.exists(target_dir):
-        print(f"Directory {target_dir} not found! Run generate_batch.py first.")
-        return
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
-    print("=====================================================")
-    print("      AI RESUME SCREENER - BULK PROCESSING           ")
-    print("=====================================================")
-    
-    files = os.listdir(target_dir)
-    print(f"Total incoming files found: {len(files)}")
-    
-    valid_candidates = []
-    rejected_files = []
+from app.agents import heuristics
+from app.agents.graph import run_screening
+from app.config import get_settings
+from app.services.pdf import PDFParseError, extract_text_from_pdf
 
-    for filename in files:
-        file_path = os.path.join(target_dir, filename)
-        
-        text = extract_text_from_pdf(file_path)
-        if not text or text == "Could not parse PDF text.":
-            rejected_files.append((filename, "Failed to read PDF"))
-            continue
-            
-        results = run_resume_batch_workflow(filename, text, MOCK_JD)
-        
-        if not results.get("is_valid_resume"):
-            rejected_files.append((filename, results.get("rejection_reason", "Junk/Spam")))
-        else:
-            profile = results.get("extracted_profile", {})
-            valid_candidates.append({
-                "file": filename,
-                "name": profile.get("name", "Unknown"),
-                "score": results.get("score", 0),
-                "swot": results.get("final_swot", "No SWOT generated")
-            })
+DEFAULT_JD = ("Machine Learning Engineer. Required: Python, PyTorch, Deep Learning, Docker, "
+              "3+ years of experience. Nice to have: AWS, MLOps, Transformers.")
 
-    valid_candidates.sort(key=lambda x: x["score"], reverse=True)
 
-    print("\n-----------------------------------------------------")
-    print(f"                 FILTER REPORT                      ")
-    print("-----------------------------------------------------")
-    print(f"Total Invalid/Junk files rejected: {len(rejected_files)}")
-    for j in rejected_files:
-        print(f" [X] {j[0]} -> {j[1]}")
+def screen_file(path: Path, job: dict) -> dict:
+    try:
+        text = extract_text_from_pdf(path)
+    except PDFParseError as exc:
+        return {"file": path.name, "status": "failed", "reason": str(exc)}
+    s = run_screening(path.name, text, job)
+    if not s.get("is_valid_resume"):
+        return {"file": path.name, "status": "rejected", "reason": s.get("rejection_reason")}
+    return {"file": path.name, "status": "ok", "name": s["profile"].get("name"),
+            "score": s["final_score"], "skills": s["score_breakdown"]["skills"],
+            "flagged": bool(s.get("injection_flags")), "summary": s["analysis"].get("summary", "")}
 
-    print("\n=====================================================")
-    print("             ML CANDIDATE LEADERBOARD                ")
-    print("=====================================================")
-    if not valid_candidates:
-        print("No valid resumes found.")
-    else:
-        for i, c in enumerate(valid_candidates, 1):
-            star = "[EXPERT]" if c['score'] >= 90 else ("[INTERMEDIATE]" if c['score'] >= 70 else "[JUNIOR]")
-            print(f"#{i} | Score: {c['score']} {star} | Name: {c['name']}")
-            print(f"    File: {c['file']}")
-            print(f"    SWOT: {c['swot']}\n")
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("folder", type=Path)
+    ap.add_argument("--title", default="Machine Learning Engineer")
+    ap.add_argument("--jd", type=Path, help="text file containing the job description")
+    ap.add_argument("--workers", type=int, default=4)
+    args = ap.parse_args()
+
+    description = args.jd.read_text(encoding="utf-8") if args.jd else DEFAULT_JD
+    job = {"title": args.title, "description": description,
+           **heuristics.extract_job_requirements(description).model_dump()}
+    files = sorted(args.folder.glob("*.pdf"))
+    print(f"LLM mode: {get_settings().effective_provider} | {len(files)} PDFs | "
+          f"required skills: {', '.join(job['required_skills'])}\n")
+
+    with ThreadPoolExecutor(max_workers=args.workers) as pool:
+        results = list(pool.map(lambda p: screen_file(p, job), files))
+
+    rejected = [r for r in results if r["status"] != "ok"]
+    ranked = sorted((r for r in results if r["status"] == "ok"), key=lambda r: r["score"], reverse=True)
+    print(f"FILTERED OUT ({len(rejected)})")
+    for r in rejected:
+        print(f"  [x] {r['file']:28s} {r['status']}: {r['reason']}")
+    print(f"\nLEADERBOARD ({len(ranked)})")
+    for i, r in enumerate(ranked, 1):
+        flag = "  [!] injection attempt" if r["flagged"] else ""
+        print(f"  #{i:<2} {r['score']:>3}  {r['name'] or 'Unknown':24s} {r['file']}{flag}")
+        print(f"        matched: {', '.join(r['skills']['matched']) or '-'} | "
+              f"missing: {', '.join(r['skills']['missing']) or '-'}")
+
 
 if __name__ == "__main__":
-    process_batch()
+    main()

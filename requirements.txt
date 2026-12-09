@@ -1,22 +1,26 @@
-fastapi
-uvicorn
-langchain
-langchain-core
-langchain-openai
-langchain-anthropic
-langgraph
-pinecone-client
-python-dotenv
-pypdf
-tavily-python
-notion-client
-pydantic
-reportlab
-python-multipart
-langsmith
-# ML Baselines
-scikit-learn
-pandas
-numpy
-pytest
-ipykernel
+# --- API & storage ---
+fastapi==0.166.0
+uvicorn[standard]==0.56.0
+python-multipart==0.0.34
+sqlmodel==0.0.50
+SQLAlchemy==2.1.10
+pydantic==2.14.4
+pydantic-settings==2.16.4
+python-dotenv==1.2.4
+httpx==0.29.0
+
+# --- Agents & LLM providers ---
+langgraph==1.3.0
+langchain-core==1.9.2
+langchain-google-genai==4.6.0
+langchain-anthropic==1.9.0
+langchain-openai==1.8.8
+
+# --- Document processing & classical ML ---
+pypdf==7.3.1
+scikit-learn==1.9.1
+numpy==2.5.5
+reportlab==5.1.3
+
+# --- Optional integrations ---
+notion-client==3.1.0

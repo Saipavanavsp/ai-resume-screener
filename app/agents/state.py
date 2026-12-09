@@ -1,27 +1,29 @@
-import os
-from typing import TypedDict
-from langchain_core.messages import BaseMessage
+import operator
+from typing import Annotated, Any, TypedDict
 
-try:
-    from langchain_openai import ChatOpenAI
-    from langchain_anthropic import ChatAnthropic
-except ImportError:
-    pass
 
-class AgentState(TypedDict):
+def merge_dicts(a: dict, b: dict) -> dict:
+    return {**(a or {}), **(b or {})}
+
+
+class AgentState(TypedDict, total=False):
+    # inputs
     file_name: str
     resume_text: str
-    job_description: str
+    job: dict[str, Any]  # title, description, required_skills, nice_to_have_skills, min_years_experience
+    # classifier
     is_valid_resume: bool
     rejection_reason: str
-    extracted_profile: dict
-    research_results: str
-    final_swot: str
-    score: int
-    feedback: str
-
-def get_llm():
-    provider = os.getenv("LLM_PROVIDER", "openai").lower()
-    if provider == "anthropic":
-        return ChatAnthropic(model="claude-3-5-sonnet-20241022", temperature=0)
-    return ChatOpenAI(model="gpt-4o-mini", temperature=0)
+    injection_flags: list[str]
+    # screener
+    profile: dict[str, Any]
+    # researcher
+    research: dict[str, Any]
+    research_summary: str
+    # analyst / scoring
+    analysis: dict[str, Any]
+    score_breakdown: dict[str, Any]
+    final_score: int
+    # bookkeeping (accumulated across nodes)
+    modes: Annotated[dict[str, str], merge_dicts]  # step -> "llm" | "heuristic"
+    errors: Annotated[list[str], operator.add]

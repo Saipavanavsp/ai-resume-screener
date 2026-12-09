@@ -1,0 +1,14 @@
+services:
+  screener:
+    build: .
+    ports:
+      - "8000:8000"
+    env_file:
+      - path: .env
+        required: false
+    volumes:
+      - screener-data:/app/data   # SQLite database + uploaded resumes survive restarts
+    restart: unless-stopped
+
+volumes:
+  screener-data:

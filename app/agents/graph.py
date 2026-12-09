@@ -1,46 +1,33 @@
-from langgraph.graph import StateGraph, END
+from langgraph.graph import END, START, StateGraph
+
+from app.agents.nodes import analyst_node, classifier_node, researcher_node, screener_node
 from app.agents.state import AgentState
-from app.agents.classifier_agent import classifier_node
-from app.agents.screener_agent import screener_node
-from app.agents.researcher_agent import researcher_node
-from app.agents.analyst_agent import analyst_node
 
-def should_continue(state: AgentState):
-    """Routing function after classification."""
-    if state["is_valid_resume"]:
-        return "screener"
-    return END
 
-workflow = StateGraph(AgentState)
+def route_after_classifier(state: AgentState) -> str:
+    return "screener" if state.get("is_valid_resume") else END
 
-# Add Nodes
-workflow.add_node("classifier", classifier_node)
-workflow.add_node("screener", screener_node)
-workflow.add_node("researcher", researcher_node)
-workflow.add_node("analyst", analyst_node)
 
-# Add Edges
-workflow.set_entry_point("classifier")
-workflow.add_conditional_edges("classifier", should_continue, {"screener": "screener", END: END})
-workflow.add_edge("screener", "researcher")
-workflow.add_edge("researcher", "analyst")
-workflow.add_edge("analyst", END)
+def build_graph():
+    g = StateGraph(AgentState)
+    g.add_node("classifier", classifier_node)
+    g.add_node("screener", screener_node)
+    g.add_node("researcher", researcher_node)
+    g.add_node("analyst", analyst_node)
+    g.add_edge(START, "classifier")
+    g.add_conditional_edges("classifier", route_after_classifier, {"screener": "screener", END: END})
+    g.add_edge("screener", "researcher")
+    g.add_edge("researcher", "analyst")
+    g.add_edge("analyst", END)
+    return g.compile()
 
-# Compile
-app_graph = workflow.compile()
 
-def run_resume_batch_workflow(file_name: str, resume_text: str, job_description: str):
-    initial_state = {
-        "file_name": file_name,
-        "resume_text": resume_text,
-        "job_description": job_description,
-        "is_valid_resume": False,
-        "rejection_reason": "",
-        "extracted_profile": {},
-        "research_results": "",
-        "final_swot": "",
-        "score": 0,
-        "feedback": ""
-    }
-    
-    return app_graph.invoke(initial_state)
+screening_graph = build_graph()
+
+
+def run_screening(file_name: str, resume_text: str, job: dict) -> AgentState:
+    """Run the full multi-agent pipeline for one resume against one job."""
+    return screening_graph.invoke({
+        "file_name": file_name, "resume_text": resume_text, "job": job,
+        "modes": {}, "errors": [],
+    })

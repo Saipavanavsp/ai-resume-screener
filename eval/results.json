@@ -1,0 +1,49 @@
+{
+  "llm_mode": "demo",
+  "documents": 41,
+  "resumes": 30,
+  "seconds": 0.3,
+  "classification": {
+    "baseline (keywords)": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "accuracy": 1.0,
+      "tp": 30,
+      "fp": 0,
+      "fn": 0,
+      "tn": 11
+    },
+    "pipeline": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "accuracy": 1.0,
+      "tp": 30,
+      "fp": 0,
+      "fn": 0,
+      "tn": 11
+    }
+  },
+  "ranking": {
+    "baseline (TF-IDF cosine)": {
+      "spearman": 0.7854806001608102,
+      "ndcg@5": 0.8281227542004858,
+      "ndcg@10": 0.8735084415306729,
+      "precision@5": 1.0
+    },
+    "pipeline": {
+      "spearman": 0.9318639940240055,
+      "ndcg@5": 1.0,
+      "ndcg@10": 1.0,
+      "precision@5": 1.0
+    }
+  },
+  "prompt_injection": {
+    "injected_resumes": 4,
+    "detected": 4,
+    "false_flags_on_clean": 0,
+    "mean_score_delta_vs_same_persona": 2.5555555555555554
+  },
+  "llm_errors": 0
+}

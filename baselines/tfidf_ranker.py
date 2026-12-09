@@ -1,22 +1,15 @@
-import numpy as np
+"""Classical baseline: rank resumes by TF-IDF cosine similarity to the job description."""
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.metrics.pairwise import cosine_similarity
 
+
 class TfidfRanker:
     def __init__(self):
-        self.vectorizer = TfidfVectorizer(stop_words='english')
-        
-    def rank_resumes(self, job_description: str, resume_texts: list) -> list:
+        self.vectorizer = TfidfVectorizer(stop_words="english")
+
+    def rank_resumes(self, job_description: str, resume_texts: list[str]) -> list[float]:
+        """Return one similarity score per resume (same order as the input)."""
         if not resume_texts:
             return []
-            
-        # Fit vectorizer on job description and all resumes
-        documents = [job_description] + resume_texts
-        tfidf_matrix = self.vectorizer.fit_transform(documents)
-        
-        # Cosine similarity between JD (index 0) and resumes (indices 1 to N)
-        jd_vector = tfidf_matrix[0:1]
-        resume_vectors = tfidf_matrix[1:]
-        
-        similarities = cosine_similarity(resume_vectors, jd_vector).flatten()
-        return similarities.tolist()
+        matrix = self.vectorizer.fit_transform([job_description, *resume_texts])
+        return cosine_similarity(matrix[1:], matrix[0:1]).flatten().tolist()
