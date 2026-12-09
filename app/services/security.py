@@ -1,7 +1,6 @@
 """Upload validation and prompt-injection defences."""
 import re
 import uuid
-from pathlib import Path
 
 PDF_MAGIC = b"%PDF-"
 
@@ -33,7 +32,8 @@ def validate_pdf_upload(data: bytes, max_mb: int) -> None:
 
 def safe_display_name(filename: str | None) -> str:
     """Strip any directory components / odd characters from a client filename."""
-    name = Path(filename or "resume.pdf").name
+    # Split on both separators: Path() on Linux would not treat "\" in a Windows client path as one.
+    name = re.split(r"[\\/]", filename or "")[-1] or "resume.pdf"
     name = re.sub(r"[^A-Za-z0-9._ -]", "_", name).strip() or "resume.pdf"
     return name[:120]
 
