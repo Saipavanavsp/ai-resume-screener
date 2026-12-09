@@ -5,7 +5,7 @@
 [![FastAPI](https://img.shields.io/badge/API-FastAPI-green.svg)](https://fastapi.tiangolo.com/)
 [![Docker](https://img.shields.io/badge/Container-Docker-blue.svg)](https://www.docker.com/)
 
-**Author:** Pavan  
+**Author:** Venkata Sai Pavan Atmakuru ([@Saipavanavsp](https://github.com/Saipavanavsp))  
 **Host:** Sai Pavan  
 
 A full-lifecycle intelligent Resume Screening pipeline utilizing a **Multi-Agent architecture** designed to solve "Resume Overload." This system outperforms classical TF-IDF keyword matching by dynamically ingesting documents, categorizing them, extracting semantic skillsets, verifying claims against the web, and ranking candidates against Job Descriptions using AI Agents.
