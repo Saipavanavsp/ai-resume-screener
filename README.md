@@ -269,4 +269,6 @@ tests/                   82 pytest tests (agents, API end-to-end, matching, seed
 - **Evaluation** uses synthetic data. A small set of real, anonymised resumes graded by recruiters would make the numbers far more meaningful.
 
 ---
-Built by **Sai Pavan**.
+## Author
+
+Designed and built by **Venkata Sai Pavan Atmakuru**, GitHub [@Saipavanavsp](https://github.com/Saipavanavsp).

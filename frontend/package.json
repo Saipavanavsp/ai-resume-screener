@@ -2,6 +2,7 @@
   "name": "resume-screener-dashboard",
   "private": true,
   "version": "2.0.0",
+  "author": "Venkata Sai Pavan Atmakuru (https://github.com/Saipavanavsp)",
   "type": "module",
   "scripts": {
     "dev": "vite",
