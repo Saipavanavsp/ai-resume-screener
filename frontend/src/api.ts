@@ -1,4 +1,38 @@
-import type { CandidateDetail, CandidateSummary, Health, Job, UploadResult } from "./types";
+import type {
+  Applicant, ApplicantDetail, CandidateDetail, CandidateSummary, Company, Health, Job, JobMatch, TalentMatch,
+  UploadResult,
+} from "./types";
+
+export interface JobFilters {
+  q?: string;
+  category?: string;
+  level?: string;
+  work_mode?: string;
+  company_id?: number;
+  screening?: boolean;
+}
+
+export interface Facet {
+  name: string;
+  count: number;
+}
+
+export interface Stats {
+  jobs: number;
+  companies: number;
+  applicants: number;
+  screenings: number;
+  categories: Facet[];
+  levels: Facet[];
+  work_modes: Facet[];
+}
+
+const qs = (params: object) => {
+  const p = new URLSearchParams();
+  Object.entries(params).forEach(([k, v]) => v !== undefined && v !== "" && p.set(k, String(v)));
+  const s = p.toString();
+  return s ? `?${s}` : "";
+};
 
 export class ApiError extends Error {}
 
@@ -31,7 +65,8 @@ const json = (body: unknown): RequestInit => ({
 
 export const api = {
   health: () => request<Health>("/api/health"),
-  listJobs: () => request<Job[]>("/api/jobs"),
+  stats: () => request<Stats>("/api/stats"),
+  listJobs: (filters: JobFilters = {}) => request<Job[]>(`/api/jobs${qs(filters)}`),
   getJob: (id: number) => request<Job>(`/api/jobs/${id}`),
   createJob: (body: {
     title: string;
@@ -50,4 +85,22 @@ export const api = {
     return request<UploadResult[]>(`/api/jobs/${jobId}/resumes`, { method: "POST", body: form });
   },
   exportUrl: (jobId: number) => `/api/jobs/${jobId}/export.csv`,
+  talent: (jobId: number, limit = 5) => request<TalentMatch[]>(`/api/jobs/${jobId}/talent?limit=${limit}`),
+  screenApplicant: (jobId: number, applicantId: number) =>
+    request<CandidateSummary>(`/api/jobs/${jobId}/applicants/${applicantId}/screen`, { method: "POST" }),
+  listCompanies: () => request<Company[]>("/api/companies"),
+  getCompany: (id: number) => request<Company>(`/api/companies/${id}`),
+  listApplicants: (top = 3) => request<Applicant[]>(`/api/applicants?top=${top}`),
+  getApplicant: (id: number) => request<ApplicantDetail>(`/api/applicants/${id}`),
+  applicantMatches: (id: number, limit = 20, category?: string) =>
+    request<JobMatch[]>(`/api/applicants/${id}/matches${qs({ limit, category })}`),
+  applicantPdfUrl: (id: number) => `/api/applicants/${id}/resume.pdf`,
+  uploadApplicant: (file: File) => {
+    const form = new FormData();
+    form.append("file", file);
+    return request<ApplicantDetail>("/api/applicants", { method: "POST", body: form });
+  },
+  deleteApplicant: (id: number) => request<void>(`/api/applicants/${id}`, { method: "DELETE" }),
+  seedDemo: () => request<{ created: boolean; companies: number; jobs: number; applicants: number }>(
+    "/api/demo/seed", { method: "POST" }),
 };

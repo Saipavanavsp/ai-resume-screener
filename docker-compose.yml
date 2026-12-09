@@ -6,6 +6,9 @@ services:
     env_file:
       - path: .env
         required: false
+    environment:
+      # 60 companies, 200 roles and 20 resumes on first start (skipped if already loaded)
+      SEED_DEMO_DATA: ${SEED_DEMO_DATA:-true}
     volumes:
       - screener-data:/app/data   # SQLite database + uploaded resumes survive restarts
     restart: unless-stopped

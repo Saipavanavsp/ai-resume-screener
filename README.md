@@ -21,6 +21,70 @@ Matched skills are highlighted, related skills get a lighter partial highlight, 
 
 ![Candidate detail](docs/screenshots/candidate.png)
 
+## Job board, companies and talent pool
+
+The app also ships with a ready-to-explore hiring market, stored in the database: **60 companies, 200 open roles and 20 applicants with PDF resumes**. The job board lists every role and can be filtered by search text, category, level and work mode:
+
+![Job board with 200 roles](docs/screenshots/job-board.png)
+
+Open an applicant to see **the jobs that fit their resume**, ranked across all 200 roles. Each row shows the score, why the experience fits (or doesn't), and which required skills the resume has, has something related to, or is missing. **Screen for this role** sends the resume through the full four-agent pipeline for that job.
+
+![Jobs that fit Tanvi Joshi's resume](docs/screenshots/applicant-matches.png)
+
+It works the other way too: every role page lists the best matches in the talent pool, and one click screens them with AI.
+
+![Best matches for a Senior Bitcoin Protocol Engineer role](docs/screenshots/role-talent.png)
+
+| Applicants (20 resumes, best fit for each) | Companies (60, filter by industry) |
+|---|---|
+| ![Applicants](docs/screenshots/applicants.png) | ![Companies](docs/screenshots/companies.png) |
+
+The layout also works on a phone:
+
+<img src="docs/screenshots/mobile-applicant.png" alt="Applicant matches on a phone" width="300">
+
+### The demo dataset
+
+All of it is **fictional**: the companies, people, emails (`@example.com`) and resumes are invented. It is generated deterministically (fixed seed) by `app/seed/`, so every install gets the same data.
+
+| Category | Roles | Example titles |
+|---|---|---|
+| Software Engineering | 20 | SDE Intern, SDE I, SDE II, SDE III, Senior Software Developer |
+| Backend | 20 | Backend Engineer, Java Developer, Golang Developer |
+| Cybersecurity | 18 | Penetration Tester, SOC Analyst Intern, Application Security Engineer, Cloud Security Engineer, GRC Analyst |
+| Full Stack | 16 | Full Stack Developer (MERN), Full Stack Developer (Java + React), Full Stack Python Developer |
+| AI / ML | 14 | Machine Learning Engineer, MLOps Engineer, Junior NLP Engineer, Senior Computer Vision Engineer, Staff AI Research Scientist |
+| Agentic AI | 14 | Agentic AI Engineer, LLM Engineer, Applied AI Engineer (Agents), Junior Generative AI Engineer |
+| Cloud & DevOps | 12 | DevOps Engineer, Cloud Engineer (AWS), GCP Cloud Engineer, Platform Engineer |
+| Blockchain & Web3 | 12 | Senior Bitcoin Protocol Engineer, Bitcoin Lightning Developer, Blockchain Developer, DeFi Protocol Engineer |
+| Frontend | 11 | Frontend Engineer, Senior React Developer, Senior Angular Developer |
+| Mobile | 10 | Android Developer, Flutter Developer, React Native Developer |
+| Data Engineering | 10 | Data Engineer, Analytics Engineer, Big Data Engineer |
+| Data Science & Analytics | 10 | Data Analyst, Data Scientist |
+| Forward Deployed Engineering | 10 | Forward Deployed Engineer, Forward Deployed Engineer (AI track) |
+| QA & Test Automation | 10 | SDET, QA Automation Engineer, Performance Test Engineer |
+| Site Reliability | 7 | Site Reliability Engineer, Senior Site Reliability Engineer |
+| Engineering Management | 6 | Technical Lead, Engineering Manager, Principal Technical Lead |
+
+Levels run from Intern (0–1 years) and Junior (0–2) through Mid (2–5), Senior (5–9) and Staff (8–14) to Principal (12+). Each company hires in its own focus area first; a Web3 company, for example, always has a blockchain role. The 20 applicants range from a final-year student to a principal AI researcher with 12 years of experience. They cover every category above, from SOC analyst and Solidity developer to engineering manager.
+
+[docs/demo_data.md](docs/demo_data.md) lists every company and each applicant's three best-matching roles. Every applicant's top three includes a role in their own field, and a test checks this.
+
+### How jobs are matched to a resume
+
+Matching is instant and needs no LLM. It is deterministic, so a job ranks an applicant with the same score the applicant's page shows for that job.
+
+```
+score = 100 × (0.55 × required-skill coverage   (related skill = half credit)
+             + 0.20 × experience fit             (drops if under- or over-qualified)
+             + 0.10 × nice-to-have coverage
+             + 0.15 × wording similarity)        (TF-IDF over skill-normalised text)
+        × 0.35  if no required skill matches at all
+        × 0.6   if the level is clearly wrong (3+ years short, or 5+ years over)
+```
+
+The skill taxonomy behind it knows 125 skills and their synonyms (`k8s` → Kubernetes, `golang` → Go, `pentest` → Penetration Testing). It also knows which skills are related: LangGraph partly covers LangChain, and Ethereum partly covers Blockchain. Matching all 20 applicants against all 200 roles takes about 50 ms.
+
 ## Architecture
 
 ```mermaid
@@ -92,8 +156,10 @@ Results in **demo mode** (offline heuristics, no LLM):
 ```bash
 cp .env.example .env        # optional: add GOOGLE_API_KEY for LLM mode
 docker compose up --build
-# open http://localhost:8000
+# open http://localhost:8000 (set APP_PORT=8080 in .env if 8000 is taken)
 ```
+
+The Docker setup loads the demo companies, roles and resumes on first start. Set `SEED_DEMO_DATA=false` to start empty.
 
 ### Local development
 
@@ -110,11 +176,15 @@ cd frontend && npm install && npm run dev  # dashboard on :5173 (proxies /api)
 Try it with the sample data:
 
 ```bash
-python scripts/generate_dataset.py                    # 41 PDFs in data/sample_resumes/
+python scripts/seed_demo_data.py                      # 60 companies, 200 roles, 20 resumes into the database
+python scripts/seed_demo_data.py --reset --report docs/demo_data.md   # reload + write the match report
+python scripts/generate_dataset.py                    # 41 labelled PDFs in data/sample_resumes/
 python -m app.run_batch data/sample_resumes           # CLI leaderboard, no server needed
 python -m eval.evaluate --no-github                   # metrics -> eval/results.md
-pytest                                                # 55 tests, fully offline
+pytest                                                # 82 tests, fully offline
 ```
+
+An empty dashboard also has a **Load demo data** button.
 
 > **Windows with Smart App Control:** it can block the native binaries in some packages. The frontend uses the WebAssembly builds of Rollup and esbuild (see `overrides` in `frontend/package.json`) to avoid this. If SQLAlchemy's compiled extension is blocked, reinstall it as pure Python:
 > `set DISABLE_SQLALCHEMY_CEXT=1 && pip install --force-reinstall --no-binary sqlalchemy sqlalchemy==2.1.10`
@@ -126,7 +196,16 @@ Interactive docs at `/docs`. Main endpoints:
 | Method | Path | Purpose |
 |---|---|---|
 | `POST` | `/api/jobs` | Create a role; required skills / years are extracted from the description if not given |
-| `GET` | `/api/jobs` | List roles with per-status candidate counts |
+| `GET` | `/api/jobs` | List roles with per-status candidate counts (`?q=&category=&level=&work_mode=&company_id=`) |
+| `GET` | `/api/jobs/{id}/talent` | Best-matching applicants in the talent pool for a role |
+| `POST` | `/api/jobs/{id}/applicants/{applicant_id}/screen` | Run a pooled applicant through the AI pipeline for this role |
+| `GET` | `/api/companies` | Companies with open-role counts and categories |
+| `GET` | `/api/applicants` | Talent pool, each with their top matches |
+| `POST` | `/api/applicants` | Add a resume PDF to the talent pool (rejected if it isn't a resume) |
+| `GET` | `/api/applicants/{id}/matches` | Jobs that fit this resume, ranked (`?category=&limit=`) |
+| `GET` | `/api/applicants/{id}/resume.pdf` | The applicant's resume |
+| `GET` | `/api/stats` | Counts and filter facets (categories, levels, work modes) |
+| `POST` | `/api/demo/seed` | Load the demo catalogue (no-op if already loaded) |
 | `POST` | `/api/jobs/{id}/resumes` | Upload up to 50 PDFs (multipart); returns 202 and processes in the background |
 | `GET` | `/api/jobs/{id}/candidates` | Ranked candidates (`?status=completed\|rejected\|failed…`) |
 | `GET` | `/api/jobs/{id}/export.csv` | Ranked shortlist as CSV |
@@ -152,21 +231,25 @@ Interactive docs at `/docs`. Main endpoints:
 
 ```
 app/
-├── api/main.py          REST API, background queue, serves the built dashboard
+├── api/
+│   ├── main.py          REST API for roles and screening, background queue, serves the dashboard
+│   └── catalog.py       Companies, talent pool, job ↔ resume matching, demo seeding
+├── seed/                Fictional catalogue: 60 companies, 200 roles, 20 personas + PDF resume writer
 ├── agents/
 │   ├── graph.py         LangGraph wiring (classifier → screener → researcher → analyst)
 │   ├── nodes.py         The four agents + hybrid scoring
 │   ├── heuristics.py    Offline demo-mode logic
 │   └── state.py         Shared graph state (with reducers for errors/modes)
 ├── services/
-│   ├── skills.py        Skill taxonomy, matching, TF-IDF similarity
+│   ├── skills.py        Skill taxonomy (125 skills), matching, TF-IDF similarity
+│   ├── matching.py      Two-sided job ↔ applicant ranking
 │   ├── github.py        GitHub research agent backend
 │   ├── security.py      Upload validation, prompt-injection defences
 │   ├── pdf.py           Text extraction
 │   └── notion.py        Optional Notion export
 ├── schemas/             Pydantic models for LLM output and the API
 ├── config.py            Typed settings from env / .env
-├── db.py                SQLModel tables (Job, Candidate)
+├── db.py                SQLModel tables (Company, Job, Applicant, Candidate) + additive migrations
 ├── llm.py               Gemini / Claude / OpenAI factory
 ├── pipeline.py          Runs the graph for stored candidates
 └── run_batch.py         CLI for screening a folder
@@ -174,7 +257,8 @@ frontend/                React + TypeScript + Vite dashboard
 baselines/               Keyword classifier + TF-IDF ranker
 eval/evaluate.py         Metrics: P/R/F1, Spearman, NDCG@k, injection robustness
 scripts/generate_dataset.py   Labelled synthetic dataset
-tests/                   55 pytest tests (agents, API end-to-end, services, metrics)
+scripts/seed_demo_data.py     Load the demo catalogue, write docs/demo_data.md
+tests/                   82 pytest tests (agents, API end-to-end, matching, seed data, migrations)
 ```
 
 ## Limitations and next steps

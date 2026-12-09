@@ -4,9 +4,7 @@ from __future__ import annotations
 import csv
 import io
 import logging
-from collections import Counter
 from contextlib import asynccontextmanager
-from pathlib import Path
 
 from fastapi import Depends, FastAPI, File, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
@@ -16,10 +14,13 @@ from sqlmodel import Session, col, select
 
 from app import pipeline
 from app.agents import heuristics
+from app.api.catalog import router as catalog_router
+from app.api.common import job_or_404, job_out, job_outs, remove_file
 from app.config import ROOT_DIR, get_settings
-from app.db import Candidate, CandidateStatus, Job, get_engine, get_session, init_db
+from app.db import Candidate, CandidateStatus, Company, Job, get_engine, get_session, init_db
 from app.llm import LLMError, structured_call
 from app.schemas.api import CandidateDetail, CandidateSummary, HealthOut, JobCreate, JobOut, UploadResult
+from app.seed.loader import seed_demo_data
 from app.schemas.scoring import JobRequirements
 from app.services.security import (UploadRejected, safe_display_name, storage_name,
                                    validate_pdf_upload)
@@ -34,7 +35,13 @@ MAX_FILES_PER_UPLOAD = 50
 async def lifespan(_: FastAPI):
     settings = get_settings()
     settings.upload_dir.mkdir(parents=True, exist_ok=True)
+    settings.applicant_dir.mkdir(parents=True, exist_ok=True)
     init_db()
+    if settings.seed_demo_data:
+        with Session(get_engine()) as s:
+            r = seed_demo_data(s)
+        logger.info("Demo data: %s companies, %s roles, %s applicants (%s)", r.companies, r.jobs, r.applicants,
+                    "created" if r.created else "already present")
     # Resume work interrupted by a restart.
     with Session(get_engine()) as s:
         stuck = s.exec(select(Candidate.id).where(
@@ -49,33 +56,15 @@ app = FastAPI(title="AI Resume Screener", version="2.0.0", lifespan=lifespan,
               description="Multi-agent (LangGraph) resume screening and ranking API.")
 app.add_middleware(CORSMiddleware, allow_origins=get_settings().cors_origin_list,
                    allow_methods=["*"], allow_headers=["*"])
+app.include_router(catalog_router)
 
 
 # ---------------------------------------------------------------- helpers
-def _job_or_404(session: Session, job_id: int) -> Job:
-    job = session.get(Job, job_id)
-    if not job:
-        raise HTTPException(404, "Job not found")
-    return job
-
-
 def _candidate_or_404(session: Session, candidate_id: int) -> Candidate:
     cand = session.get(Candidate, candidate_id)
     if not cand:
         raise HTTPException(404, "Candidate not found")
     return cand
-
-
-def _job_out(session: Session, job: Job) -> JobOut:
-    counts = Counter(session.exec(select(Candidate.status).where(Candidate.job_id == job.id)).all())
-    return JobOut(**job.model_dump(), counts={s.value: counts.get(s, 0) for s in CandidateStatus})
-
-
-def _remove_file(path: str) -> None:
-    try:
-        Path(path).unlink(missing_ok=True)
-    except OSError as exc:
-        logger.warning("Could not delete %s: %s", path, exc)
 
 
 # ---------------------------------------------------------------- routes
@@ -115,25 +104,45 @@ def create_job(body: JobCreate, session: Session = Depends(get_session)):
     session.add(job)
     session.commit()
     session.refresh(job)
-    return _job_out(session, job)
+    return job_out(session, job)
 
 
 @app.get("/api/jobs", response_model=list[JobOut], tags=["jobs"])
-def list_jobs(session: Session = Depends(get_session)):
-    jobs = session.exec(select(Job).order_by(col(Job.created_at).desc())).all()
-    return [_job_out(session, j) for j in jobs]
+def list_jobs(q: str | None = Query(None, description="Search title, company or skill"),
+              category: str | None = None, level: str | None = None, work_mode: str | None = None,
+              company_id: int | None = None,
+              screening: bool = Query(False, description="Only roles that have uploaded or screened candidates"),
+              session: Session = Depends(get_session)):
+    stmt = select(Job)
+    if screening:
+        stmt = stmt.where(col(Job.id).in_(select(Candidate.job_id).distinct()))
+    if category:
+        stmt = stmt.where(Job.category == category)
+    if level:
+        stmt = stmt.where(Job.level == level)
+    if work_mode:
+        stmt = stmt.where(Job.work_mode == work_mode)
+    if company_id is not None:
+        stmt = stmt.where(Job.company_id == company_id)
+    jobs = list(session.exec(stmt.order_by(col(Job.created_at).desc(), col(Job.id))).all())
+    if q:
+        needle = q.lower().strip()
+        names = {c.id: c.name.lower() for c in session.exec(select(Company)).all()}
+        jobs = [j for j in jobs if needle in j.title.lower() or needle in names.get(j.company_id, "")
+                or any(needle in s.lower() for s in j.required_skills + j.nice_to_have_skills)]
+    return job_outs(session, jobs)
 
 
 @app.get("/api/jobs/{job_id}", response_model=JobOut, tags=["jobs"])
 def get_job(job_id: int, session: Session = Depends(get_session)):
-    return _job_out(session, _job_or_404(session, job_id))
+    return job_out(session, job_or_404(session, job_id))
 
 
 @app.delete("/api/jobs/{job_id}", status_code=204, tags=["jobs"])
 def delete_job(job_id: int, session: Session = Depends(get_session)):
-    job = _job_or_404(session, job_id)
+    job = job_or_404(session, job_id)
     for cand in session.exec(select(Candidate).where(Candidate.job_id == job_id)).all():
-        _remove_file(cand.stored_path)
+        remove_file(cand.stored_path)
         session.delete(cand)
     session.delete(job)
     session.commit()
@@ -142,7 +151,7 @@ def delete_job(job_id: int, session: Session = Depends(get_session)):
 @app.post("/api/jobs/{job_id}/resumes", response_model=list[UploadResult], status_code=202, tags=["candidates"])
 async def upload_resumes(job_id: int, files: list[UploadFile] = File(...),
                          session: Session = Depends(get_session)):
-    _job_or_404(session, job_id)
+    job_or_404(session, job_id)
     if len(files) > MAX_FILES_PER_UPLOAD:
         raise HTTPException(400, f"At most {MAX_FILES_PER_UPLOAD} files per upload.")
     settings = get_settings()
@@ -171,7 +180,7 @@ async def upload_resumes(job_id: int, files: list[UploadFile] = File(...),
 @app.get("/api/jobs/{job_id}/candidates", response_model=list[CandidateSummary], tags=["candidates"])
 def list_candidates(job_id: int, status: CandidateStatus | None = Query(default=None),
                     session: Session = Depends(get_session)):
-    _job_or_404(session, job_id)
+    job_or_404(session, job_id)
     q = select(Candidate).where(Candidate.job_id == job_id)
     if status:
         q = q.where(Candidate.status == status)
@@ -185,7 +194,7 @@ def _ranked(cands: list[Candidate]) -> list[Candidate]:
 
 @app.get("/api/jobs/{job_id}/export.csv", tags=["candidates"])
 def export_csv(job_id: int, session: Session = Depends(get_session)):
-    job = _job_or_404(session, job_id)
+    job = job_or_404(session, job_id)
     cands = _ranked(session.exec(select(Candidate).where(
         Candidate.job_id == job_id, Candidate.status == CandidateStatus.completed)).all())
     buf = io.StringIO()
@@ -223,7 +232,7 @@ def retry_candidate(candidate_id: int, session: Session = Depends(get_session)):
 @app.delete("/api/candidates/{candidate_id}", status_code=204, tags=["candidates"])
 def delete_candidate(candidate_id: int, session: Session = Depends(get_session)):
     cand = _candidate_or_404(session, candidate_id)
-    _remove_file(cand.stored_path)
+    remove_file(cand.stored_path)
     session.delete(cand)
     session.commit()
 

@@ -1,5 +1,19 @@
 export type CandidateStatus = "queued" | "processing" | "completed" | "rejected" | "failed";
 
+export interface CompanyRef {
+  id: number;
+  name: string;
+  industry: string;
+  headquarters: string;
+}
+
+export interface Company extends CompanyRef {
+  employees: number;
+  description: string;
+  open_roles: number;
+  categories: string[];
+}
+
 export interface Job {
   id: number;
   title: string;
@@ -7,8 +21,61 @@ export interface Job {
   required_skills: string[];
   nice_to_have_skills: string[];
   min_years_experience: number;
+  max_years_experience: number | null;
+  category: string | null;
+  level: string | null;
+  location: string | null;
+  work_mode: string | null;
+  company: CompanyRef | null;
   created_at: string;
   counts: Record<CandidateStatus, number>;
+}
+
+export interface MatchBreakdown {
+  score: number;
+  components: { skills: number; experience: number; nice_to_have: number; semantic: number };
+  skills: SkillBreakdown;
+  experience_note: string;
+}
+
+export interface JobMatch extends MatchBreakdown {
+  job: Job;
+}
+
+export interface ApplicantRef {
+  id: number;
+  name: string;
+  headline: string;
+  years_experience: number;
+  location: string | null;
+}
+
+export interface TalentMatch extends MatchBreakdown {
+  applicant: ApplicantRef;
+  candidate_id: number | null;
+  candidate_status: CandidateStatus | null;
+}
+
+export interface Applicant extends ApplicantRef {
+  email: string | null;
+  skills: string[];
+  source: "seed" | "upload";
+  created_at: string;
+  top_matches: JobMatch[];
+}
+
+export interface ApplicantDetail extends Applicant {
+  phone: string | null;
+  resume_text: string;
+  file_name: string;
+  has_pdf: boolean;
+  profile: {
+    summary?: string;
+    experience_summary?: string;
+    education?: string[];
+    experience?: { title: string; company: string; period?: string; years?: number }[];
+    certifications?: string[];
+  };
 }
 
 export interface CandidateSummary {
@@ -25,6 +92,7 @@ export interface CandidateSummary {
   created_at: string;
   completed_at: string | null;
   skill_match: SkillBreakdown | null;
+  applicant_id: number | null;
 }
 
 export interface SkillBreakdown {

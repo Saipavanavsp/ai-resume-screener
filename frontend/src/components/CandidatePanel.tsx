@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { api } from "../api";
 import { useResource } from "../hooks";
 import SkillStrip from "./SkillStrip";
-import { Score } from "./JobView";
+import Score from "./Score";
 
 const COMPONENT_LABELS: Record<string, string> = {
   judge: "AI judgement of overall fit",

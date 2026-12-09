@@ -1,10 +1,13 @@
 import { Link, Route, Routes, useNavigate, useParams } from "react-router-dom";
 import { api } from "../api";
 import { useResource } from "../hooks";
-import type { CandidateSummary } from "../types";
+import { useState } from "react";
+import type { CandidateSummary, TalentMatch } from "../types";
 import UploadZone from "./UploadZone";
 import SkillStrip from "./SkillStrip";
 import CandidatePanel from "./CandidatePanel";
+import Score from "./Score";
+import { JobMeta, yearsLabel } from "./JobBoard";
 
 const isPending = (c: CandidateSummary) => c.status === "queued" || c.status === "processing";
 
@@ -17,6 +20,7 @@ export default function JobView({ onChange }: { onChange: () => void }) {
     [jobId],
     (list) => list.some(isPending),
   );
+  const talent = useResource(() => api.talent(jobId, 5), [jobId]);
 
   if (job.error) return <p className="banner banner-error">{job.error}</p>;
   if (!job.data) return null;
@@ -47,14 +51,24 @@ export default function JobView({ onChange }: { onChange: () => void }) {
     if (!confirm(`Delete "${j.title}" and all ${list.length} uploaded resumes? This can't be undone.`)) return;
     await api.deleteJob(j.id);
     onChange();
-    navigate("/");
+    navigate("/jobs");
   }
 
   return (
     <div className="job">
       <header className="job-head">
         <div>
+          {j.company && (
+            <p className="job-company">
+              <JobMeta job={j} />
+            </p>
+          )}
           <h1>{j.title}</h1>
+          {j.category && (
+            <p className="job-kind muted small">
+              {j.category}, {j.level ?? "any level"} ({yearsLabel(j)})
+            </p>
+          )}
           <p className="job-reqs">
             Needs {j.required_skills.join(", ") || "no specific skills"}
             {j.min_years_experience > 0 && `, ${j.min_years_experience}+ years`}
@@ -74,6 +88,25 @@ export default function JobView({ onChange }: { onChange: () => void }) {
           </button>
         </div>
       </header>
+
+      <details className="jd">
+        <summary>Full job description</summary>
+        <div className="jd-body">{j.description}</div>
+      </details>
+
+      {(talent.data?.length ?? 0) > 0 && (
+        <section aria-labelledby="talent-h" className="talent">
+          <h2 id="talent-h" className="section-h">
+            Best matches in the talent pool <span className="muted">instant skill match, no LLM</span>
+          </h2>
+          <ol className="fitlist">
+            {talent.data!.map((t, i) => (
+              <TalentRow key={t.applicant.id} rank={i + 1} t={t} jobId={j.id}
+                         onScreened={() => { talent.refresh(); afterUpload(); }} />
+            ))}
+          </ol>
+        </section>
+      )}
 
       <UploadZone jobId={j.id} onUploaded={afterUpload} compact={list.length > 0} />
 
@@ -140,12 +173,54 @@ export default function JobView({ onChange }: { onChange: () => void }) {
   );
 }
 
-export function Score({ value }: { value: number }) {
-  const tier = value >= 75 ? "high" : value >= 50 ? "mid" : "low";
+function TalentRow({ rank, t, jobId, onScreened }: {
+  rank: number;
+  t: TalentMatch;
+  jobId: number;
+  onScreened: () => void;
+}) {
+  const navigate = useNavigate();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function screen() {
+    setBusy(true);
+    setError(null);
+    try {
+      const cand = await api.screenApplicant(jobId, t.applicant.id);
+      onScreened();
+      navigate(`c/${cand.id}`);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
-    <span className={`score score-${tier}`} aria-label={`Score ${value} out of 100`}>
-      {value}
-    </span>
+    <li className="fit">
+      <span className="row-rank">{rank}</span>
+      <div className="fit-body">
+        <Link to={`/applicants/${t.applicant.id}`} className="fit-title">{t.applicant.name}</Link>
+        <span className="fit-sub">
+          {t.applicant.headline}. <span className="muted">{t.experience_note}</span>
+        </span>
+        <SkillStrip skills={t.skills} compact />
+        {error && <span className="banner banner-error">{error}</span>}
+      </div>
+      <div className="fit-side">
+        <Score value={t.score} label="Match" />
+        {t.candidate_id ? (
+          <Link to={`c/${t.candidate_id}`} className="link small">
+            {t.candidate_status === "completed" ? "See screening" : "Screening…"}
+          </Link>
+        ) : (
+          <button className="link small" onClick={screen} disabled={busy}>
+            {busy ? "Screening…" : "Screen with AI"}
+          </button>
+        )}
+      </div>
+    </li>
   );
 }
 

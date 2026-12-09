@@ -26,7 +26,10 @@ class Settings(BaseSettings):
     # --- Storage -----------------------------------------------------------
     database_url: str = f"sqlite:///{(ROOT_DIR / 'data' / 'screener.db').as_posix()}"
     upload_dir: Path = ROOT_DIR / "data" / "uploads"
+    applicant_dir: Path = ROOT_DIR / "data" / "applicants"
     max_upload_mb: int = 5
+    # Load the demo catalogue (60 companies, 200 roles, 20 applicants) on startup if the DB is empty.
+    seed_demo_data: bool = False
 
     # --- Pipeline ----------------------------------------------------------
     max_concurrent_jobs: int = 4
